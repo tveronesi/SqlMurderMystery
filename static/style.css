@@ -280,10 +280,9 @@ h1 {
   border-bottom: 1px solid var(--border);
   font-family: var(--mono);
   font-size: 0.8rem;
-  max-width: 400px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 #result-table tr:hover td {
