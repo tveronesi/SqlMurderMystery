@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SQL Murder Mystery</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/monokai.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-row">
+        <h1>&#128270; SQL Murder Mystery</h1>
+        <span class="badge">SQL City &mdash; Jan 15, 2018</span>
+      </div>
+      <p class="subtitle">A crime has taken place. Query the police database to find the killer.</p>
+    </header>
+
+    <div class="crime-report">
+      <h2>Crime Scene Report</h2>
+      <pre>A murder occurred sometime on January 15, 2018 in SQL City.
+Start by retrieving the crime scene report from the database
+using: SELECT * FROM crime_scene_report WHERE ...</pre>
+    </div>
+
+    <div class="main-grid">
+      <aside class="schema-panel">
+        <h2>Database Schema</h2>
+        {% for table, ddl in schema.items() %}
+        <details{% if loop.first %} open{% endif %}>
+          <summary>{{ table }}</summary>
+          <pre class="ddl">{{ ddl }}</pre>
+        </details>
+        {% endfor %}
+      </aside>
+
+      <div class="query-panel">
+        <div class="editor-wrapper">
+          <textarea id="editor">SELECT * FROM crime_scene_report
+WHERE date = 20180115
+  AND city = 'SQL City'
+  AND type = 'murder';</textarea>
+        </div>
+        <div class="button-row">
+          <button id="run-btn" onclick="runQuery()">&#9654; Run Query</button>
+          <span class="shortcut-hint">Ctrl+Enter</span>
+        </div>
+
+        <div id="error-box" class="error-box hidden"></div>
+        <div id="result-box" class="result-box hidden">
+          <div class="result-info">
+            <span id="row-count"></span>
+            <span id="truncated-msg" class="truncated hidden">Showing first 500 rows</span>
+          </div>
+          <div class="table-wrapper">
+            <table id="result-table"></table>
+          </div>
+        </div>
+
+        <div class="solution-section">
+          <h2>Check Your Solution</h2>
+          <p>When you know who did it, enter their name below.</p>
+          <div class="solution-row">
+            <input type="text" id="suspect-input" placeholder="Enter suspect name...">
+            <button id="check-btn" onclick="checkSolution()">Check Answer</button>
+          </div>
+          <div id="solution-result" class="solution-result hidden"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const editor = CodeMirror.fromTextArea(document.getElementById('editor'), {
+      mode: 'text/x-sql',
+      theme: 'monokai',
+      lineNumbers: true,
+      indentWithTabs: false,
+      smartIndent: true,
+      tabSize: 2,
+      autofocus: true,
+      extraKeys: { 'Ctrl-Enter': runQuery, 'Cmd-Enter': runQuery },
+    });
+
+    async function runQuery() {
+      const sql = editor.getValue().trim();
+      if (!sql) return;
+
+      const errBox = document.getElementById('error-box');
+      const resultBox = document.getElementById('result-box');
+      errBox.classList.add('hidden');
+      resultBox.classList.add('hidden');
+
+      document.getElementById('run-btn').disabled = true;
+
+      try {
+        const res = await fetch('/api/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sql }),
+        });
+        const data = await res.json();
+
+        if (data.error) {
+          errBox.textContent = data.error;
+          errBox.classList.remove('hidden');
+          return;
+        }
+
+        const table = document.getElementById('result-table');
+        if (data.rows.length === 0) {
+          table.innerHTML = '<tr><td class="empty">No results</td></tr>';
+        } else {
+          const thead = '<tr>' + data.columns.map(c => `<th>${c}</th>`).join('') + '</tr>';
+          const tbody = data.rows.map(row =>
+            '<tr>' + row.map(v => `<td>${v === null ? '<span class="null">NULL</span>' : v}</td>`).join('') + '</tr>'
+          ).join('');
+          table.innerHTML = thead + tbody;
+        }
+
+        document.getElementById('row-count').textContent = `${data.rows.length} row${data.rows.length !== 1 ? 's' : ''}`;
+        document.getElementById('truncated-msg').classList.toggle('hidden', !data.truncated);
+        resultBox.classList.remove('hidden');
+      } catch (e) {
+        errBox.textContent = 'Network error: ' + e.message;
+        errBox.classList.remove('hidden');
+      } finally {
+        document.getElementById('run-btn').disabled = false;
+      }
+    }
+
+    async function checkSolution() {
+      const name = document.getElementById('suspect-input').value.trim();
+      if (!name) return;
+
+      const box = document.getElementById('solution-result');
+      box.classList.add('hidden');
+      document.getElementById('check-btn').disabled = true;
+
+      try {
+        const res = await fetch('/api/solution', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name }),
+        });
+        const data = await res.json();
+
+        box.textContent = data.error || data.message;
+        box.className = 'solution-result ' + (data.correct ? 'success' : 'failure');
+      } catch (e) {
+        box.textContent = 'Network error: ' + e.message;
+        box.className = 'solution-result failure';
+      } finally {
+        document.getElementById('check-btn').disabled = false;
+      }
+    }
+
+    document.getElementById('suspect-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') checkSolution();
+    });
+  </script>
+</body>
+</html>
