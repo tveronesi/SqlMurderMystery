@@ -1,12 +1,49 @@
+import hmac
 import os
+import secrets
 import sqlite3
 from contextlib import contextmanager
-from flask import Flask, jsonify, render_template, request
+from urllib.parse import urlparse
+
+from flask import Flask, jsonify, render_template, request, session
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("SECRET_KEY", secrets.token_hex(32))
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
+
 DB_PATH = "sql-murder-mystery.db"
 
 QUERY_LIMIT = 500
+
+
+@app.before_request
+def protect_api():
+    if request.method != "POST" or not request.path.startswith("/api/"):
+        return None
+
+    origin = request.headers.get("Origin")
+    referer = request.headers.get("Referer")
+    if origin:
+        if urlparse(origin).netloc != request.host:
+            return jsonify({"error": "Forbidden: invalid origin"}), 403
+    elif referer:
+        if urlparse(referer).netloc != request.host:
+            return jsonify({"error": "Forbidden: invalid referer"}), 403
+    else:
+        return jsonify({"error": "Forbidden: missing origin"}), 403
+
+    if request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        return jsonify({"error": "Forbidden: invalid request"}), 403
+
+    token = session.get("csrf_token")
+    sent = request.headers.get("X-CSRF-Token", "")
+    if not token or not hmac.compare_digest(token, sent):
+        return jsonify({"error": "Forbidden: invalid CSRF token"}), 403
+
+    return None
 
 
 @contextmanager
@@ -21,12 +58,14 @@ def get_db():
 
 @app.route("/")
 def index():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_hex(32)
     with get_db() as conn:
         tables = conn.execute(
             "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         ).fetchall()
     schema = {row["name"]: row["sql"] for row in tables}
-    return render_template("index.html", schema=schema)
+    return render_template("index.html", schema=schema, csrf_token=session["csrf_token"])
 
 
 @app.route("/api/query", methods=["POST"])

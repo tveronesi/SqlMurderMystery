@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token }}">
   <title>SQL Murder Mystery</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -77,6 +78,8 @@ WHERE date = 20180115
   </div>
 
   <script>
+    const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
+
     const editor = CodeMirror.fromTextArea(document.getElementById('editor'), {
       mode: 'text/x-sql',
       theme: 'monokai',
@@ -102,7 +105,11 @@ WHERE date = 20180115
       try {
         const res = await fetch('/api/query', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': CSRF_TOKEN,
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify({ sql }),
         });
         const data = await res.json();
@@ -146,7 +153,11 @@ WHERE date = 20180115
       try {
         const res = await fetch('/api/solution', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': CSRF_TOKEN,
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify({ name }),
         });
         const data = await res.json();
